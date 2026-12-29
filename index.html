@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#070b1d">
+  <meta name="description" content="Starfall Assault: een razendsnelle retro sci-fi platformshooter voor je browser.">
+  <title>Starfall Assault</title>
+  <style>
+    :root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #070b1d; color: #eaf6ff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100svh; padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 50% -20%, #1b2852, #070b1d 68%); display: flex; justify-content: center; }
+    main { width: min(100%, 960px); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 auto 10px; }
+    h1 { font-size: clamp(17px, 4vw, 25px); letter-spacing: .12em; margin: 0; color: #f4fbff; text-shadow: 0 0 16px #32d8ff88; }
+    .edition { font-size: 10px; color: #94acc8; letter-spacing: .16em; white-space: nowrap; }
+    .frame { border: 1px solid #4f7397; border-radius: 8px; padding: 5px; background: #10182b; box-shadow: 0 0 30px #28cfff22, inset 0 0 18px #000; }
+    canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 4px; image-rendering: pixelated; background: #080e25; touch-action: none; }
+    .status { display: flex; justify-content: space-between; padding: 9px 3px 5px; color: #b8d3e7; font-size: 12px; letter-spacing: .06em; }
+    .status strong { color: #55efff; }
+    .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 2px 10px; }
+    .dpad, .right-controls { display: flex; align-items: center; gap: 9px; }
+    button { -webkit-tap-highlight-color: transparent; touch-action: none; user-select: none; color: #eaf6ff; border: 1px solid #5886a6; background: linear-gradient(180deg, #263b58, #111c31); box-shadow: 0 3px 0 #060a15, inset 0 1px #ffffff20; font: 700 15px ui-monospace, monospace; }
+    button:active, button.pressed { transform: translateY(2px); filter: brightness(1.4); box-shadow: 0 1px 0 #060a15, inset 0 1px #ffffff20; }
+    .move, .action { width: clamp(56px, 16vw, 76px); height: clamp(54px, 15vw, 68px); border-radius: 14px; font-size: 22px; }
+    .action { width: clamp(58px, 17vw, 78px); font-size: 12px; line-height: 1.25; letter-spacing: .04em; }
+    #fire { color: #fff1c2; border-color: #a47c4a; background: linear-gradient(180deg, #6d4935, #38283a); }
+    #jump { color: #c7faff; }
+    #orb { color: #f4c9ff; border-color: #9263a5; background: linear-gradient(180deg, #553d75, #2a234c); }
+    #start { display: block; margin: 0 auto 9px; min-width: 205px; min-height: 46px; padding: 0 22px; border-radius: 8px; color: #06121c; border-color: #8affff; background: linear-gradient(180deg, #6df6ff, #20adc8); font-size: 14px; letter-spacing: .12em; box-shadow: 0 0 22px #25dfff50, 0 3px 0 #08677b; }
+    .hint { margin: 4px 0 0; color: #7187a6; text-align: center; font-size: 10px; line-height: 1.6; }
+    @media (max-height: 480px) and (orientation: landscape) { body { padding-top: 5px; } header { margin-bottom: 5px; } .actions { margin: 4px 2px; } .move, .action { height: 46px; } .status { padding: 4px 3px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>STARFALL ASSAULT</h1><span class="edition">ARCADE SYSTEM // 01</span></header>
+  <div class="frame"><canvas id="screen" width="960" height="540" aria-label="Starfall Assault spel"></canvas></div>
+  <div class="status"><span>SCORE <strong id="score">000000</strong></span><span>SECTOR <strong id="sector">01</strong></span><span>SHIELDS <strong id="lives">♥ ♥ ♥</strong></span></div>
+  <div class="actions" aria-label="Spelbediening">
+    <div class="dpad"><button class="move" data-control="left" aria-label="Naar links">◀</button><button class="move" data-control="right" aria-label="Naar rechts">▶</button></div>
+    <div class="right-controls"><button class="action" id="orb" data-control="orb" aria-label="Energiepuls">PULS</button><button class="action" id="jump" data-control="jump" aria-label="Springen">SPRING</button><button class="action" id="fire" data-control="fire" aria-label="Schieten">VUUR</button></div>
+  </div>
+  <button id="start">START MISSIE</button>
+  <p class="hint">Beweeg, spring en schiet je een weg naar het eindportaal.<br>Tip: voeg deze pagina toe aan je beginscherm voor arcade-modus.</p>
+</main>
+<script>
+(() => {
+  const canvas = document.querySelector('#screen');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.querySelector('#score');
+  const livesEl = document.querySelector('#lives');
+  const startButton = document.querySelector('#start');
+  const W = 960, H = 540, floorY = 457, worldW = 3240;
+  const held = { left: false, right: false, jump: false, fire: false, orb: false };
+  const keys = new Set();
+  const stars = Array.from({ length: 110 }, (_, i) => ({ x: (i * 197 + 29) % worldW, y: 25 + (i * 83) % 335, r: i % 9 === 0 ? 2 : 1, a: .3 + (i % 7) * .1 }));
+  let mode = 'ready', score = 0, lives = 3, camera = 0, lastTime = 0, fireTimer = 0, orbTimer = 0, flash = 0;
+  let player, bullets, enemies, particles, platforms;
+  const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+
+  function reset() {
+    score = 0; lives = 3; camera = 0; fireTimer = 0; orbTimer = 0; flash = 0;
+    player = { x: 90, y: floorY - 42, vx: 0, vy: 0, w: 25, h: 42, face: 1, grounded: true, invulnerable: 0 };
+    bullets = []; particles = [];
+    platforms = [{ x: 420, y: 380, w: 125 }, { x: 710, y: 328, w: 145 }, { x: 1070, y: 380, w: 150 }, { x: 1430, y: 335, w: 135 }, { x: 1840, y: 380, w: 160 }, { x: 2240, y: 325, w: 150 }, { x: 2640, y: 375, w: 160 }];
+    enemies = [390, 620, 870, 1120, 1390, 1660, 1940, 2200, 2490, 2790, 3020].map((x, i) => ({ x, y: floorY - 32, home: x, dir: i % 2 ? -1 : 1, hp: i % 4 === 0 ? 2 : 1, speed: 28 + (i % 3) * 8, w: 30, h: 32, alive: true, phase: i * 1.7 }));
+    updateHud();
+  }
+  reset();
+  function updateHud() { scoreEl.textContent = String(score).padStart(6, '0'); livesEl.textContent = lives > 0 ? Array(lives).fill('♥').join(' ') : '—'; }
+  function start() { reset(); mode = 'playing'; startButton.hidden = true; }
+  startButton.addEventListener('click', start);
+
+  document.querySelectorAll('[data-control]').forEach(button => {
+    const name = button.dataset.control;
+    const down = event => { event.preventDefault(); held[name] = true; button.classList.add('pressed'); try { button.setPointerCapture(event.pointerId); } catch (_) {} };
+    const up = event => { event.preventDefault(); held[name] = false; button.classList.remove('pressed'); };
+    button.addEventListener('pointerdown', down);
+    button.addEventListener('pointerup', up);
+    button.addEventListener('pointercancel', up);
+    button.addEventListener('lostpointercapture', up);
+  });
+  addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (['arrowleft','arrowright','arrowup',' ','a','d','w','z','x','enter'].includes(k)) e.preventDefault();
+    keys.add(k);
+    if ((k === 'enter' || k === ' ') && mode !== 'playing') start();
+  });
+  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => { keys.clear(); for (const k in held) held[k] = false; });
+
+  function pressed(name) {
+    if (name === 'left') return held.left || keys.has('arrowleft') || keys.has('a');
+    if (name === 'right') return held.right || keys.has('arrowright') || keys.has('d');
+    if (name === 'jump') return held.jump || keys.has('arrowup') || keys.has('w') || keys.has(' ');
+    if (name === 'fire') return held.fire || keys.has('z') || keys.has('x');
+    return held.orb || keys.has('c');
+  }
+  let jumpWasDown = false, orbWasDown = false;
+  function update(dt) {
+    if (mode !== 'playing') return;
+    const move = (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0);
+    if (move) { player.vx = move * 235; player.face = move; } else player.vx *= Math.pow(.0008, dt);
+    player.x = clamp(player.x + player.vx * dt, 0, worldW - player.w);
+    const jumpDown = pressed('jump');
+    if (jumpDown && !jumpWasDown && player.grounded) { player.vy = -510; player.grounded = false; }
+    jumpWasDown = jumpDown;
+    const oldBottom = player.y + player.h;
+    player.vy = Math.min(player.vy + 1250 * dt, 760);
+    player.y += player.vy * dt;
+    player.grounded = false;
+    if (player.y + player.h >= floorY) { player.y = floorY - player.h; player.vy = 0; player.grounded = true; }
+    if (player.vy >= 0) for (const p of platforms) {
+      if (player.x + player.w > p.x && player.x < p.x + p.w && oldBottom <= p.y + 5 && player.y + player.h >= p.y) { player.y = p.y - player.h; player.vy = 0; player.grounded = true; }
+    }
+    fireTimer -= dt; orbTimer -= dt; flash = Math.max(0, flash - dt);
+    if (pressed('fire') && fireTimer <= 0) {
+      bullets.push({ x: player.x + (player.face > 0 ? player.w : -10), y: player.y + 17, vx: player.face * 610, life: 1.15 }); fireTimer = .19;
+    }
+    const orbDown = pressed('orb');
+    if (orbDown && !orbWasDown && orbTimer <= 0) {
+      orbTimer = 4.5; flash = .32;
+      for (const e of enemies) if (e.alive && Math.abs(e.x - player.x) < 230) { e.alive = false; score += 150; burst(e.x + 15, e.y + 15, '#a568ff', 12); }
+      updateHud();
+    }
+    orbWasDown = orbDown;
+    for (const b of bullets) { b.x += b.vx * dt; b.life -= dt; for (const e of enemies) if (e.alive && b.x > e.x - 4 && b.x < e.x + e.w + 4 && b.y > e.y && b.y < e.y + e.h) { e.hp--; b.life = 0; burst(b.x, b.y, '#52f4ff', 5); if (e.hp <= 0) { e.alive = false; score += 100; burst(e.x + 15, e.y + 15, '#ff8b5b', 12); updateHud(); } break; } }
+    bullets = bullets.filter(b => b.life > 0 && b.x > camera - 40 && b.x < camera + W + 40);
+    for (const e of enemies) if (e.alive) {
+      e.phase += dt * 4; e.x += e.dir * e.speed * dt;
+      if (Math.abs(e.x - e.home) > 75) e.dir *= -1;
+      e.y = floorY - e.h + Math.sin(e.phase) * 2;
+      if (player.invulnerable <= 0 && player.x + player.w > e.x + 3 && player.x < e.x + e.w - 3 && player.y + player.h > e.y + 4 && player.y < e.y + e.h) {
+        lives--; player.invulnerable = 1.35; player.vy = -300; player.vx = -player.face * 150; updateHud();
+        if (lives <= 0) { mode = 'over'; startButton.textContent = 'OPNIEUW SPELEN'; startButton.hidden = false; }
+      }
+    }
+    player.invulnerable = Math.max(0, player.invulnerable - dt);
+    for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 180 * dt; p.life -= dt; }
+    particles = particles.filter(p => p.life > 0);
+    camera = clamp(player.x - 300, 0, worldW - W);
+    if (player.x >= worldW - 90) { mode = 'won'; score += 1000; updateHud(); startButton.textContent = 'VOLGENDE RUN'; startButton.hidden = false; }
+  }
+  function burst(x, y, color, count) { for (let i = 0; i < count; i++) { const a = Math.random() * Math.PI * 2, s = 30 + Math.random() * 150; particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: .25 + Math.random() * .5, color, size: 2 + Math.random() * 4 }); } }
+  function rect(x,y,w,h,color) { ctx.fillStyle = color; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
+  function draw() {
+    const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0a1030'); g.addColorStop(.68,'#18264a'); g.addColorStop(1,'#384568'); ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    for (const s of stars) { const x = ((s.x - camera * .23) % worldW + worldW) % worldW; ctx.globalAlpha = s.a; rect(x, s.y, s.r, s.r, '#d4f8ff'); } ctx.globalAlpha = 1;
+    for (let i = 0; i < 15; i++) { const x = i * 100 - (camera * .42 % 150) - 30, ht = 90 + (i * 47 % 115); rect(x, floorY - ht, 45 + (i * 17 % 42), ht, '#182543'); rect(x+5, floorY-ht+12, 4, 3, '#4f7291'); rect(x+19, floorY-ht+29, 5, 3, '#305a78'); }
+    ctx.fillStyle = '#243754'; ctx.beginPath(); ctx.moveTo(0,450); for(let x=0;x<=W;x+=60) ctx.lineTo(x,430+Math.sin((x+camera*.12)*.018)*17); ctx.lineTo(W,H); ctx.lineTo(0,H); ctx.fill();
+    for (const p of platforms) { const x=p.x-camera; if(x < -180 || x > W+100) continue; rect(x,p.y,p.w,13,'#536c83'); rect(x,p.y,p.w,4,'#67eaff'); rect(x+9,p.y+13,p.w-18,8,'#253550'); }
+    rect(0,floorY,W,H-floorY,'#1d2b40'); rect(0,floorY,W,5,'#69efff');
+    for(let x=Math.floor(camera/48)*48-camera;x<W;x+=48) { rect(x,floorY+16,23,3,'#31465a'); rect(x+26,floorY+33,9,3,'#2a3d51'); }
+    for (const e of enemies) if(e.alive) { const x=e.x-camera; if(x < -50 || x > W+50) continue; rect(x+5,e.y+9,21,19,'#aa4e4f'); rect(x+1,e.y+17,29,12,'#e06c58'); rect(x+6,e.y+4,18,8,'#d88b61'); rect(x+7,e.y+6,4,3,'#fff0a1'); rect(x+20,e.y+6,4,3,'#fff0a1'); rect(x+4,e.y+29,7,4,'#5f3d55'); rect(x+20,e.y+29,7,4,'#5f3d55'); }
+    for (const b of bullets) { const x=b.x-camera; rect(x-7,b.y-3,16,6,'#40f4ff'); rect(x-2,b.y-1,7,2,'#fff'); }
+    for (const p of particles) { ctx.globalAlpha=clamp(p.life*2,0,1); rect(p.x-camera,p.y,p.size,p.size,p.color); } ctx.globalAlpha=1;
+    if(player.invulnerable <= 0 || Math.floor(performance.now()/90)%2===0) drawPlayer(player.x-camera,player.y,player.face);
+    if(flash>0) { ctx.globalAlpha=flash*1.2; ctx.fillStyle='#bd65ff'; ctx.fillRect(0,0,W,H); ctx.globalAlpha=1; }
+    if(mode!=='playing') drawOverlay();
+    ctx.fillStyle='#d9f4ff'; ctx.font='bold 15px ui-monospace,monospace'; ctx.fillText('SECTOR 01',22,32); ctx.fillStyle='#5c758f'; ctx.fillRect(22,42,160,3); ctx.fillStyle='#51eeff'; ctx.fillRect(22,42,160*clamp(player.x/(worldW-100),.03,1),3);
+  }
+  function drawPlayer(x,y,face) {
+    ctx.save(); if(face<0) { ctx.translate(x+player.w,0); ctx.scale(-1,1); x=0; }
+    const px=face<0?0:x;
+    rect(px+7,y+1,12,8,'#f1d2a0'); rect(px+5,y+8,17,17,'#21bdd1'); rect(px+3,y+13,5,19,'#167892'); rect(px+19,y+13,5,19,'#167892'); rect(px+7,y+25,6,13,'#f4ae44'); rect(px+15,y+25,6,13,'#f4ae44'); rect(px+8,y+3,4,3,'#fff'); rect(px+18,y+10,9,4,'#d9faff'); rect(px+22,y+11,10,2,'#7bfaff'); rect(px+8,y+37,7,5,'#e6f1ed'); rect(px+16,y+37,7,5,'#e6f1ed');
+    ctx.restore();
+  }
+  function drawOverlay() {
+    ctx.fillStyle='rgba(5,9,25,.72)'; ctx.fillRect(0,0,W,H);
+    ctx.textAlign='center'; ctx.shadowColor='#43eaff'; ctx.shadowBlur=22; ctx.fillStyle='#e9fbff'; ctx.font='900 48px ui-monospace,monospace';
+    const title=mode==='ready'?'STARFALL':mode==='won'?'SECTOR CLEARED':'SIGNAL LOST'; ctx.fillText(title,W/2,220);
+    ctx.shadowBlur=0; ctx.fillStyle='#9dbbd1'; ctx.font='18px ui-monospace,monospace';
+    const subtitle=mode==='ready'?'VECHT JE WEG DOOR DE VERGETEN STERREN':mode==='won'?'PORTAAL BEREIKT  //  BONUS +1000':'JE PAK IS BESCHADIGD'; ctx.fillText(subtitle,W/2,262);
+    ctx.fillStyle='#63eaff'; ctx.font='15px ui-monospace,monospace'; ctx.fillText(mode==='ready'?'DRUK OP START MISSIE':`EINDSCORE  ${String(score).padStart(6,'0')}`,W/2,306);
+    ctx.textAlign='left';
+  }
+  function loop(time) { const dt=Math.min((time-lastTime)/1000||0, .032); lastTime=time; update(dt); draw(); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
